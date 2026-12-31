@@ -1,0 +1,7 @@
+# Registered domains assessed as malicious; apply at both resolvers.
+cdn-mirror-sync.example
+bzd4oepvbncride.example
+vxecauqwrzert.example
+ijskfrgluefp.example
+cloudsync-backup.example
+ghatpaht-refunds.example
