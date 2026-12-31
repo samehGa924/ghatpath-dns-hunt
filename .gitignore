@@ -1,0 +1,3 @@
+logs/
+*.decoded
+__pycache__/
