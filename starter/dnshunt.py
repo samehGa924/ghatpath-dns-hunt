@@ -1,12 +1,15 @@
 """Helpers for the Ghatpath DNS hunt (Torodo Cyber Security, Task 3)."""
 from __future__ import annotations
+import base64
 import csv
 import gzip
+import io
 import json
 import math
 import re
 from collections import Counter
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Callable, Optional
 
 UTC = timezone.utc
@@ -21,7 +24,6 @@ def open_text(path):
 
 
 def parse_hq_line(line: str) -> Optional[dict]:
-    """Parse one HQ JSON line; HQ timestamps are UTC."""
     try:
         r = json.loads(line)
         ts = datetime.strptime(r["ts"], "%Y-%m-%dT%H:%M:%S.%fZ").replace(tzinfo=UTC)
@@ -33,14 +35,14 @@ def parse_hq_line(line: str) -> Optional[dict]:
 
 
 def parse_depot_line(line: str) -> Optional[dict]:
-    """Parse depot key=value lines; appliance timestamps are local IST."""
+    """Depot appliance timestamps are IST; returned timestamps are normalized to UTC."""
     try:
-        m = re.match(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3})\s+(.*)$", line.strip())
-        if not m:
+        match = re.match(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3})\s+(.*)$", line.strip())
+        if not match:
             return None
-        ts = datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S.%f").replace(tzinfo=IST).astimezone(UTC)
+        ts = datetime.strptime(match.group(1), "%Y-%m-%d %H:%M:%S.%f").replace(tzinfo=IST).astimezone(UTC)
         fields = {}
-        for token in m.group(2).split():
+        for token in match.group(2).split():
             if "=" not in token:
                 return None
             key, value = token.split("=", 1)
@@ -48,7 +50,7 @@ def parse_depot_line(line: str) -> Optional[dict]:
                 return None
             fields[key] = value
         required = ("client", "qtype", "qname", "rcode", "ancount", "resp_len")
-        if any(k not in fields for k in required):
+        if any(not fields.get(k) for k in required):
             return None
         return {"ts": ts, "client": fields["client"], "qname": fields["qname"],
                 "qtype": fields["qtype"], "rcode": fields["rcode"], "answers": [],
@@ -59,52 +61,66 @@ def parse_depot_line(line: str) -> Optional[dict]:
 
 def read_log(path, parser: Callable[[str], Optional[dict]]) -> tuple[list[dict], int]:
     records, damaged = [], 0
-    with open_text(path) as f:
-        for line in f:
+    with open_text(path) as stream:
+        for line in stream:
             line = line.rstrip("\n")
             if not line.strip():
                 continue
-            rec = parser(line)
-            if rec is None:
+            record = parser(line)
+            if record is None:
                 damaged += 1
             else:
-                records.append(rec)
+                records.append(record)
     return records, damaged
 
 
 def normalise_qname(qname: str) -> str:
-    """Normalize DNS case and trailing root dot."""
     return qname.strip().rstrip(".").lower()
 
 
 def registered_domain(qname: str) -> str:
     """Last two labels; valid for this sanitized .example/.gcl.internal dataset."""
-    parts = qname.rstrip(".").lower().split(".")
-    return ".".join(parts[-2:])
+    return ".".join(qname.rstrip(".").lower().split(".")[-2:])
 
 
-def shannon_entropy(s: str) -> float:
-    if not s:
+def shannon_entropy(value: str) -> float:
+    if not value:
         return 0.0
-    counts = Counter(s)
-    n = len(s)
-    return -sum(c / n * math.log2(c / n) for c in counts.values())
+    counts = Counter(value)
+    n = len(value)
+    return -sum(count / n * math.log2(count / n) for count in counts.values())
 
 
 class Leases:
-    """Resolve an IP to its device at a given timezone-aware event time."""
+    """Resolve IPs to devices using static assignments and event-time DHCP leases.
+
+    When the CSV is represented in GitHub as a compressed base64 text asset,
+    it is transparently decoded in memory. No temporary or decoded file is written.
+    """
     def __init__(self, leases_csv, assets_csv):
         self.static: dict[str, str] = {}
         self.leases: dict[str, list[tuple[datetime, datetime, str]]] = {}
-        with open(assets_csv, encoding="utf-8", newline="") as f:
-            for r in csv.DictReader(f):
-                if r["ip_assignment"] == "static" and r["static_ip"]:
-                    self.static[r["static_ip"]] = r["hostname"]
-        with open(leases_csv, encoding="utf-8", newline="") as f:
-            for r in csv.DictReader(f):
-                s = datetime.strptime(r["lease_start_utc"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
-                e = datetime.strptime(r["lease_end_utc"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
-                self.leases.setdefault(r["ip"], []).append((s, e, r["hostname"]))
+        with open(assets_csv, encoding="utf-8", newline="") as stream:
+            for row in csv.DictReader(stream):
+                if row["ip_assignment"] == "static" and row["static_ip"]:
+                    self.static[row["static_ip"]] = row["hostname"]
+
+        lease_path = Path(leases_csv)
+        if lease_path.exists():
+            with lease_path.open(encoding="utf-8", newline="") as stream:
+                lease_rows = list(csv.DictReader(stream))
+        else:
+            encoded_path = Path(str(lease_path) + ".gz.b64")
+            if not encoded_path.exists():
+                raise FileNotFoundError(f"Missing {lease_path} and {encoded_path}")
+            packed = base64.b64decode(encoded_path.read_text(encoding="ascii"))
+            decoded_text = gzip.decompress(packed).decode("utf-8")
+            lease_rows = list(csv.DictReader(io.StringIO(decoded_text)))
+
+        for row in lease_rows:
+            start = datetime.strptime(row["lease_start_utc"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+            end = datetime.strptime(row["lease_end_utc"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+            self.leases.setdefault(row["ip"], []).append((start, end, row["hostname"]))
 
     def host_at(self, ip: str, ts: datetime) -> Optional[str]:
         if ip in self.static:
