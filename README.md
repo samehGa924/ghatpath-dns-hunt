@@ -10,7 +10,7 @@ Offline DNS threat-hunt deliverables for the synthetic 16–22 November 2026 exe
 - `starter/dnshunt.py`: completed parser, normalizer and event-time DHCP/static hostname attribution.
 - `analysis/hunt_analysis.py`: reproducible offline aggregation, detector replay and H3 metadata reconstruction.
 - `tools/check_hunt.py`: supplied output-shape checker.
-- `network/`: asset inventory, DHCP leases, known services and change log.
+- `network/`: asset inventory, DHCP leases, known services and change log used by analysis.
 
 ## Data handling
 The original `logs/dns-hq.jsonl.gz` and `logs/dns-depots.log.gz` are deliberately not committed because the exercise prohibits uploading its logs. Obtain the original kit locally and place both files in `logs/` beside this README. The `logs/` directory is git-ignored. Do not publish extracted payloads or raw DNS records.
@@ -28,4 +28,4 @@ Python 3.9+ and the standard library are sufficient. The analysis never resolves
 ## Validation
 Starter tests: **8 passed, 0 failed**.
 
-Checker: **18 PASS, 0 FAIL** (requires the original local `logs/` folder because the supplied checker checks its presence). The checker validates format, not whether an analyst's conclusions are correct. See `HUNT-REPORT.md` for reasoning, limitations and exact event attribution.
+Checker: **18 PASS, 0 FAIL** (requires the original local `logs/` folder because the supplied checker checks its presence). The checker validates format, not whether an analyst's conclusions are correct. See `HUNT-REPORT.md` for reasoning, limitations and event attribution.
