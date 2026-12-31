@@ -10,13 +10,15 @@ Offline DNS threat-hunt deliverables for the synthetic 16–22 November 2026 exe
 - `starter/dnshunt.py`: completed parser, normalizer and event-time DHCP/static hostname attribution.
 - `analysis/hunt_analysis.py`: reproducible offline aggregation, detector replay and H3 metadata reconstruction.
 - `tools/check_hunt.py`: supplied output-shape checker.
-- `network/`: asset inventory, DHCP leases, known services and change log used by analysis.
+- `network/`: asset inventory, DHCP lease history, known services and change log.
 
 ## Data handling
-The original `logs/dns-hq.jsonl.gz` and `logs/dns-depots.log.gz` are deliberately not committed because the exercise prohibits uploading its logs. Obtain the original kit locally and place both files in `logs/` beside this README. The `logs/` directory is git-ignored. Do not publish extracted payloads or raw DNS records.
+The original compressed DNS logs are deliberately not committed because the exercise prohibits uploading its logs. Obtain the original kit locally and place `dns-hq.jsonl.gz` and `dns-depots.log.gz` in a local `logs/` directory beside this README. The `logs/` directory is git-ignored. Do not publish extracted payloads or raw DNS records.
+
+The DHCP history is included as `network/dhcp_leases.csv.gz.b64` (gzip data encoded as base64 text). The completed `Leases` helper decodes it in memory automatically when the plain `network/dhcp_leases.csv` is absent; no intermediate decoded file is created. `network/assets.csv`, known services and change log are plain CSV files.
 
 ## Re-run
-From the repository root, with the original logs locally present:
+From the repository root, with the original DNS logs locally present:
 ```bash
 python starter/first_look.py
 python starter/test_dnshunt.py -v
